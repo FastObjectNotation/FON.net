@@ -268,6 +268,80 @@ long deleted = drawing.Execute("DELETE WHERE canvasId = 38");
 
 `UPDATE` and `DELETE` require `WHERE` and return the matched count. `UPDATE` changes existing top-level scalar fields and preserves their types. An invalid assignment aborts the entire update. A successful update invalidates nested views of edited records. Call `Fon.SerializeToFileAuto` separately to save the dump.
 
+### Typed LINQ queries
+
+Use the same `[FonRecord]` models for queries and serialization. For example, an
+application can declare this model in its own file.
+
+```csharp
+using FON.Records;
+
+
+[FonRecord]
+public sealed partial record Shape(int canvasId, int x, int y, bool visible);
+```
+
+Open an indexed source and read only the fields needed for a canvas preview.
+
+```csharp
+using FON.Types;
+
+
+using FonIndexedFile drawing = FonIndexedFile.Open("drawing.fon", ["canvasId"]);
+int id = 37;
+var points = drawing.Query<Shape>()
+    .Where(s => s.canvasId == id && s.visible)
+    .OrderByDescending(s => s.x)
+    .Take(100)
+    .Select(s => new { s.x, s.y });
+
+Console.WriteLine(points.ToQueryString());
+// SELECT x, y WHERE (canvasId = 37 AND visible = true) ORDER BY x DESC LIMIT 100
+
+foreach (var point in points.ToList()) {
+    Console.WriteLine($"{point.x}, {point.y}");
+}
+```
+
+`ToList()`, `ToListWithIds()`, `First()` and `FirstOrDefault()` run the native query
+and accept an optional `maxThreads` argument. `ToListWithIds()` returns pairs of
+the original `ulong id` and the mapped `value`. Without a projection, the generated
+reader constructs the full model. A projection requests only the listed fields.
+A nested member such as `s.meta.z` maps to the native field path `meta.z`.
+The builder reads captured variables each time it renders or runs the query.
+Keep the source open until execution finishes.
+
+Use an editable dump for bulk changes. Each call executes immediately in memory.
+
+```csharp
+using FON.Core;
+using FON.Types;
+
+
+using FonDump dump = Fon.Deserialize("canvasId=i:37,x=i:10,y=i:20,visible=b:1");
+FonQuery<Shape> canvas = dump.Query<Shape>().Where(s => s.canvasId == 37);
+int offset = 8;
+long moved = canvas.ExecuteUpdate(set => set
+    .SetProperty(s => s.x, s => s.x + offset)
+    .SetProperty(s => s.y, s => s.y - 2)
+);
+long removed = canvas.Where(s => !s.visible).ExecuteDelete();
+```
+
+- Filters support scalar comparisons, boolean properties, `&&`, `||`, array
+  or list `Contains` for `IN`, and `HasValue` or `!= null` for `EXISTS`.
+  FON comparisons skip missing values. Use two comparisons for a closed range.
+- Order by one field before calling `Take`. Project a scalar property or use
+  constructor arguments or object initializers made of scalar property paths.
+  Missing nullable values become null. Missing required numeric or boolean fields throw.
+- Both edit methods require `Where` and an unordered dump query. `Take` limits
+  the affected count. Set an existing top-level field to a literal or apply
+  `+`, `-`, `*` or `/` to that same field. All assignments succeed or fail together.
+- The builder translates a subset of LINQ. Unsupported expressions, such as a
+  method call on a row or a comparison between two fields, throw
+  `NotSupportedException`. There is no implicit full-file fallback or change tracking.
+  Use `ToQueryString()` to inspect the generated statement, including literal values.
+
 ### Reading selected records from a file
 
 ```csharp
@@ -413,6 +487,19 @@ Enumeration yields `KeyValuePair<string, object>` in insertion order.
 | `Dispose()` | Frees the native memory of the dump. |
 
 Enumeration yields `KeyValuePair<ulong, FonCollection>` in ascending id order.
+
+### `FonQuery<T>` and `FonSelection<TResult>` (namespace `FON.Types`)
+
+`FonDump.Query<T>()` and `FonIndexedFile.Query<T>()` start a [typed LINQ query](#typed-linq-queries)
+for an `IFonRecord<T>` model. A query can be reused or refined without changing the original.
+
+| Method | Result |
+|---|---|
+| `Where`, `OrderBy`, `OrderByDescending`, `Take` | Filtered, ordered or limited query. |
+| `Select` | A typed projection that also supports `Take`. |
+| `ToQueryString` | Native query text with current captured values. |
+| `ToList`, `ToListWithIds`, `First`, `FirstOrDefault` | Mapped values independent of the source. |
+| `ExecuteUpdate`, `ExecuteDelete` | Affected record count on an editable dump. |
 
 ### `FonSelect` and `FonIndexedFile` (namespace `FON.Types`)
 

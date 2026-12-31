@@ -1,4 +1,5 @@
 using FON.Native;
+using FON.Records;
 
 namespace FON.Types;
 
@@ -52,6 +53,12 @@ public sealed class FonIndexedFile : IDisposable {
         using FonCollection probe = new();
         probe.Add("value", value);
         return Read(raw => probe.Read(probeRaw => NativeApi.IndexedLookup(raw, field, probeRaw)));
+    }
+
+
+    /// <summary>Build a typed query that uses the source's in-memory indexes.</summary>
+    public FonQuery<T> Query<T>() where T : IFonRecord<T> {
+        return new FonQuery<T>(new FonQueryPlan(null, this));
     }
 
 

@@ -1,5 +1,6 @@
 using System.Collections;
 using FON.Native;
+using FON.Records;
 
 namespace FON.Types;
 
@@ -162,6 +163,12 @@ public sealed class FonDump : IEnumerable<KeyValuePair<ulong, FonCollection>>, I
             capturedVersion = version,
             pointer = pointer
         });
+    }
+
+
+    /// <summary>Build a typed query over this dump. Enumeration and edits are explicit.</summary>
+    public FonQuery<T> Query<T>() where T : IFonRecord<T> {
+        return new FonQuery<T>(new FonQueryPlan(this, null));
     }
 
 

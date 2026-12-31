@@ -315,6 +315,23 @@ public static class FonRecordSupport {
 
     // ==================== CONVERSION ====================
 
+    internal static object? ReadProjectedValue(FonCollection row, string path, Type target) {
+        object? stored = row.TryGet(path);
+        Type? underlying = Nullable.GetUnderlyingType(target);
+        if (stored == null) {
+            if (underlying != null || !target.IsValueType) {
+                return null;
+            }
+            throw MissingField(path);
+        }
+        Type type = underlying ?? target;
+        if (type.IsInstanceOfType(stored)) {
+            return stored;
+        }
+        return Widen(stored, type) ?? throw WrongValue(path, stored, ScalarName(type));
+    }
+
+
     private static T ConvertScalar<T>(object stored, string key) where T : struct {
         if (TryConvertScalar(stored, out T value)) {
             return value;
