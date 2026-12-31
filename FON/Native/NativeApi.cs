@@ -30,7 +30,7 @@ internal unsafe delegate int ArrayGet<T>(IntPtr collection, byte* key, long keyL
 /// reads, mutations, serialization and error mapping. Callers hold a valid native handle for
 /// the duration of each call.
 /// </summary>
-internal static unsafe class NativeApi {
+internal static unsafe partial class NativeApi {
     // Strict: a string with a lone surrogate cannot be written as UTF-8, and encoding it
     // throws instead of silently storing U+FFFD in its place.
     private static readonly UTF8Encoding utf8NoBom = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);

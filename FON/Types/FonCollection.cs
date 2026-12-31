@@ -234,7 +234,7 @@ public sealed class FonCollection : IEnumerable<KeyValuePair<string, object>>, I
     }
 
 
-    internal static FonCollection FromOwnedHandle(IntPtr raw, long estimatedBytes) {
+    internal static FonCollection FromOwnedHandle(IntPtr raw, long estimatedBytes = EmptyCollectionBytesEstimate) {
         return new FonCollection(new FonCollectionHandle(raw, ownsHandle: true, estimatedBytes));
     }
 

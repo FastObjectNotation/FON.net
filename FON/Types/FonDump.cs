@@ -165,6 +165,44 @@ public sealed class FonDump : IEnumerable<KeyValuePair<ulong, FonCollection>>, I
     }
 
 
+    /// <summary>Returns original IDs and owned projections in query order. Dispose each collection when done.</summary>
+    public IReadOnlyList<(ulong id, FonCollection record)> Select(string sql, int maxThreads = 0) {
+        using FonSelect query = FonSelect.Parse(sql);
+        return Select(query, maxThreads);
+    }
+
+
+    /// <summary>Returns original IDs and owned projections in query order using a parsed SELECT.</summary>
+    public IReadOnlyList<(ulong id, FonCollection record)> Select(FonSelect query, int maxThreads = 0) {
+        ArgumentNullException.ThrowIfNull(query);
+        return Read(raw => query.Read(parsed => NativeApi.DumpSelect(raw, parsed, maxThreads)));
+    }
+
+
+    /// <summary>Returns just the original IDs in query order, without copying projected values.</summary>
+    public IReadOnlyList<ulong> SelectIds(string sql, int maxThreads = 0) {
+        using FonSelect query = FonSelect.Parse(sql);
+        return SelectIds(query, maxThreads);
+    }
+
+
+    /// <summary>Returns just the original IDs in query order using a parsed SELECT.</summary>
+    public IReadOnlyList<ulong> SelectIds(FonSelect query, int maxThreads = 0) {
+        ArgumentNullException.ThrowIfNull(query);
+        return Read(raw => query.Read(parsed => NativeApi.DumpSelectIds(raw, parsed, maxThreads)));
+    }
+
+
+    /// <summary>Applies an UPDATE or DELETE to this dump in memory and returns the number of affected records.</summary>
+    public long Execute(string sql, int maxThreads = 0) {
+        ArgumentNullException.ThrowIfNull(sql);
+        long affected = Read(raw => NativeApi.DumpExecute(raw, sql, maxThreads));
+        // Views must recheck generations and refresh record pointers after native edits.
+        version++;
+        return affected;
+    }
+
+
 
     // ==================== INTERNAL ====================
 

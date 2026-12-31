@@ -8,6 +8,7 @@ A fast, human-readable, line-oriented serialization format — a compact alterna
 - **Typed values** — integers of every width, floats, bool, string, binary blobs, nested objects, and arrays of them.
 - **Typed records without reflection** — mark a type with `[FonRecord]` and a source generator writes the code that maps it, so it works with trimming and Native AOT.
 - **Editable in memory** — add, set, replace and remove fields and records.
+- **Queries and indexed reads** — filter, sort, project, and edit a dump with SQL-style statements, or read selected records from a file using in-memory indexes.
 - **Z85 binary encoding** for raw blobs (5 ASCII characters per 4 bytes).
 - **Nested objects with a depth limit** — nesting depth is configurable through `Fon.MaxDepth` (default 64).
 - **Parallel by default** — serialization and parsing of files spread across CPU cores; `maxDegreeOfParallelism` caps the thread count.
@@ -241,6 +242,58 @@ dump[5].Set("name", "edited");   // a record can be edited in place through its 
 
 Ids are stable while the dump is in memory. Serializing the dump renumbers the records 0, 1, 2, … in ascending id order, so the ids of a loaded dump are its line numbers.
 
+### Querying and editing a dump
+
+```csharp
+using FonDump drawing = Fon.Deserialize("canvasId=i:37,x=i:10\ncanvasId=i:38,x=i:20\ncanvasId=i:37,x=i:30\n");
+using FonSelect shapes = FonSelect.Parse(
+    "SELECT x WHERE canvasId IN (37, 38) AND x BETWEEN 10 AND 30 ORDER BY x DESC LIMIT 2"
+);
+
+IReadOnlyList<ulong> ids = drawing.SelectIds(shapes); // [2, 1]
+bool matches = shapes.Matches(drawing[0]);           // true, evaluates just WHERE
+foreach ((ulong id, FonCollection record) in drawing.Select(shapes)) {
+    using (record) {
+        Console.WriteLine($"{id} {record.Get<int>("x")}");
+    }
+}
+
+long updated = drawing.Execute("UPDATE SET x = x + 1 WHERE canvasId = 37");
+long deleted = drawing.Execute("DELETE WHERE canvasId = 38");
+```
+
+`Select` and `SelectIds` also accept SQL text. Both use original `ulong` record IDs in query order. `Select` returns owned collections that remain usable after the dump is disposed. Dispose each collection when finished. `SelectIds` skips copying values. `Matches` evaluates the `WHERE` clause on an owned collection or a live view. Pass a positive `maxThreads` to bound worker threads for queries and edits.
+
+`SELECT` supports `*` and explicit field lists, `WHERE`, `ORDER BY`, and `LIMIT`. Predicates support comparisons, `IN`, inclusive `BETWEEN`, `EXISTS`, `AND`, `OR`, and parentheses. Use a dotted path such as `meta.x` to read a nested scalar. The projection stores it under the literal key `meta.x`. Missing projected fields are omitted. Record IDs break ordering ties and give the default order. `LIMIT` applies after ordering.
+
+`UPDATE` and `DELETE` require `WHERE` and return the matched count. `UPDATE` changes existing top-level scalar fields and preserves their types. An invalid assignment aborts the entire update. A successful update invalidates nested views of edited records. Call `Fon.SerializeToFileAuto` separately to save the dump.
+
+### Reading selected records from a file
+
+```csharp
+using FonIndexedFile drawing = FonIndexedFile.Open("drawing.fon", ["canvasId"]);
+using FonCollection? first = drawing.Get(0);
+(ulong start, ulong end)? range = drawing.GetRange(0);
+IReadOnlyList<ulong>? ids = drawing.Lookup("canvasId", 37);
+
+using FonSelect shapes = FonSelect.Parse("SELECT x WHERE canvasId = 37 ORDER BY x LIMIT 100");
+foreach ((ulong id, FonCollection record) in drawing.Select(shapes)) {
+    using (record) {
+        Console.WriteLine($"{id} {record.Get<int>("x")}");
+    }
+}
+
+drawing.CreateIndex("layer"); // drawing.Execute("CREATE INDEX ON layer") also works
+drawing.Detach();
+drawing.Rebind("drawing.fon"); // the source must contain the same bytes
+```
+
+`FonIndexedFile.Open` scans a read-only file once to collect record offsets and any requested top-level field indexes. The indexes live in memory. `FonIndexedFile.FromBytes` makes a private copy of UTF-8 bytes and builds indexes for that source. Omit the field list to build just the offset index. Each `CreateIndex` or `CREATE INDEX` adds another scan.
+
+Indexed `=` and `IN` filters can skip unrelated records. `Get` parses one full record and returns an owned collection. Projected `Select` parses the requested values from candidate lines, and `SELECT *` returns complete records. `Get` and `GetRange` return `null` for an absent ID. `Lookup` returns `null` when there is no usable index, or an empty list when an index finds no matches. Ranges use byte offsets with an exclusive end.
+
+Keep the source unchanged while the indexed file is open. `Detach` releases the source and retains `count`, ranges, and scalar indexes. Use `Rebind` with a path or bytes to read again without rebuilding the index. It checks the byte length only. The caller must ensure identical contents, including line endings, or reopen a fresh index.
+
 ### Binary data and parse options
 
 ```csharp
@@ -267,7 +320,7 @@ await Fon.SerializeToFileAutoAsync(dump, new FileInfo("data.fon"), maxDegreeOfPa
 
 There are three kinds of collection objects:
 
-- **Owned collection** — created with `new FonCollection()`, returned by `Clone()`, or parsed from a single line with `Fon.DeserializeCollection`. It owns native memory. Call `Dispose()` (or use `using`) when you are done.
+- **Owned collection** — created with `new FonCollection()`, returned by `Clone()`, `Select` or `FonIndexedFile.Get`, or parsed from a single line with `Fon.DeserializeCollection`. It owns native memory. Call `Dispose()` (or use `using`) when you are done.
 - **Dump** — created with `new FonDump()` or parsed with `Fon.Deserialize` and the file readers. It owns native memory and is disposed the same way.
 - **View** — a `FonCollection` read from a dump (`dump.Get(id)`, `dump[id]`, `TryGet`, enumeration) or from a nested collection (`Get<FonCollection>`, `Get<List<FonCollection>>`). A view owns nothing. It keeps its dump or owned root collection alive, so the memory stays valid for as long as the view is used.
 
@@ -354,9 +407,30 @@ Enumeration yields `KeyValuePair<string, object>` in insertion order.
 | `ContainsId(ulong id)` | Returns whether a record with the id exists. |
 | `Get(ulong id)` | Reads the record as a view; `KeyNotFoundException` if the id is absent. |
 | `TryGet(ulong id)` | Reads the record as a view; `null` if the id is absent. |
+| `Select(string sql or FonSelect query, int maxThreads = 0)` | Runs a SELECT and returns `(ulong id, FonCollection record)` pairs in query order. Each collection is owned. |
+| `SelectIds(string sql or FonSelect query, int maxThreads = 0)` | Runs a SELECT and returns just the IDs in query order. |
+| `Execute(string sql, int maxThreads = 0)` | Applies an UPDATE or DELETE in memory and returns the affected count. |
 | `Dispose()` | Frees the native memory of the dump. |
 
 Enumeration yields `KeyValuePair<ulong, FonCollection>` in ascending id order.
+
+### `FonSelect` and `FonIndexedFile` (namespace `FON.Types`)
+
+| Member | Description |
+|--------|-------------|
+| `FonSelect.Parse(string sql)` | Parses a reusable SELECT. |
+| `FonSelect.Matches(FonCollection collection)` | Evaluates the predicate against one collection. |
+| `FonIndexedFile.Open(string path, IEnumerable<string>? fields = null)` | Opens a read-only source file with optional scalar indexes. |
+| `FonIndexedFile.FromBytes(ReadOnlySpan<byte> source, IEnumerable<string>? fields = null)` | Opens a private copy of the source bytes with optional scalar indexes. |
+| `count` | Number of source records. |
+| `Get(ulong id)` | Returns an owned record or `null` if absent. |
+| `GetRange(ulong id)` | Returns `(ulong start, ulong end)` with an exclusive byte end, or `null` if absent. |
+| `Lookup(string field, object value)` | Returns IDs for a FON number, boolean, or string. Returns `null` if no index can answer the lookup. |
+| `Select(string sql or FonSelect query, int maxThreads = 0)` | Runs a SELECT and returns `(ulong id, FonCollection record)` pairs in query order. Each collection is owned. |
+| `CreateIndex(string field)` / `Execute(string sql)` | Adds an index for a top-level scalar field. |
+| `Detach()` | Releases the source while keeping the indexes. |
+| `Rebind(string path)` / `Rebind(ReadOnlySpan<byte> source)` | Attaches identical data to a detached index. |
+| `Dispose()` | Releases the query or indexed source and its native resources. |
 
 ### Records (namespace `FON.Records`)
 

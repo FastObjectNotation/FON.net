@@ -106,7 +106,7 @@ public static class FonTypeCode {
 /// (pointer, byte length) pairs, and every function that can fail takes a
 /// <see cref="FonError"/> out-pointer.
 /// </summary>
-public static unsafe class NativeBindings {
+public static unsafe partial class NativeBindings {
     private const string LibraryName = "fon_native";
 
 

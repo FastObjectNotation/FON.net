@@ -83,3 +83,21 @@ public sealed class FonDumpHandle : FonNativeHandle {
 
     protected override void FreeNative(IntPtr handle) => NativeBindings.fon_dump_free(handle);
 }
+
+
+internal sealed class FonSelectHandle : FonNativeHandle {
+    public FonSelectHandle(IntPtr handle) : base(handle, ownsHandle: true, estimatedBytes: 0) {
+    }
+
+
+    protected override void FreeNative(IntPtr handle) => NativeBindings.fon_select_free(handle);
+}
+
+
+internal sealed class FonIndexedFileHandle : FonNativeHandle {
+    public FonIndexedFileHandle(IntPtr handle) : base(handle, ownsHandle: true, estimatedBytes: 0) {
+    }
+
+
+    protected override void FreeNative(IntPtr handle) => NativeBindings.fon_indexed_free(handle);
+}
