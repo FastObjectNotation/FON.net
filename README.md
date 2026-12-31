@@ -1,3 +1,5 @@
+<img align="right" src="https://raw.githubusercontent.com/FastObjectNotation/.github/main/profile/icon.png" width="72" height="72" alt="FON">
+
 # FON for .NET
 
 Fast Object Notation (FON) is a text format for typed records. Each line is one record, and each
