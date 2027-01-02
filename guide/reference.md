@@ -192,6 +192,34 @@ for an `IFonRecord<T>` model. A query can be reused or refined without changing 
 | `ObjectDisposedException` | An owned collection or dump is used after `Dispose()`, after it was moved into a container, or through a view of a disposed owner. |
 | `FonNativeException` | Parse, write, and file errors. The `Code` property holds the result code, for example `1` for a missing file. |
 
+### FonLazyFile
+
+[Examples and load policies](queries.md#deferred-fields) cover staged loading
+and editing. Opening scans the entire source once. Only selected top-level
+values are deferred. Each array or nested object is a single value.
+
+| Operation | Behavior |
+| --- | --- |
+| `FonLazyFile.Open(path)` | Defers RAW by default. Select by type, name or encoded size. |
+| `Get(id)` | Returns an independent snapshot of loaded fields. |
+| `Fields(id)` | Reports original byte ranges and types, plus loaded and dirty flags. |
+| `Load(id, key)` | Reads one field on demand and returns a one-field snapshot. |
+| `Unload(id, key)` | Releases a clean value. Existing snapshots remain valid. |
+| `Preload(maxBytes: n)` | Loads matching deferred fields up to a per-value size limit and returns the count. |
+| `Update(id, changes)` | Replaces existing fields in memory. |
+| `Verify()` | Checks all source bytes against the original checksum. |
+| `SaveNew(path)` | Streams the complete document to a new path, preserving untouched bytes. |
+| `Serialize()` | Materializes the complete output in memory. |
+
+Set `types` to an empty string to select only by field name or size.
+`aboveBytes` defers values strictly above the threshold, including quotes or
+brackets in the byte count. The application chooses when to preload.
+Keep the source unchanged. Rebinding a detached record index now checks the
+length and checksum before reusing offsets.
+
+`LoadAsync` and `PreloadAsync` queue work on the thread pool. Dispose each
+returned collection. Inspect `FonNativeException.Code` using `FonResultCode`.
+
 ## Platform support
 
 The `FastObjectNotation` package embeds binaries for `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `linux-musl-x64`, `linux-musl-arm64`, `osx-x64`, and `osx-arm64` under `runtimes/{rid}/native/`. NuGet copies the one matching your project's runtime identifier at restore and publish time, so nothing else needs configuring.

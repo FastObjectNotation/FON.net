@@ -38,6 +38,11 @@ Use `Fon.DeserializeFromFileAutoAsync` to load and edit a whole file or
 `FonIndexedFile.Open` for selective reads. Both support typed LINQ queries
 over `[FonRecord]` models. The source generator maps those models to FON records.
 
+Use `FonLazyFile.Open(path)` to leave RAW fields on disk after an initial scan.
+[Deferred fields](https://github.com/FastObjectNotation/FON.net/blob/master/guide/queries.md#deferred-fields)
+can also be selected by name or size. Load them on demand and save edits
+without loading the remaining values into memory.
+
 ## Documentation
 
 - [Reading, writing and editing records](https://github.com/FastObjectNotation/FON.net/blob/master/guide/records.md)
