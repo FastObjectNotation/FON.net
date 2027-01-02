@@ -96,14 +96,14 @@ public sealed class FonIndexedFile : IDisposable {
     }
 
 
-    /// <summary>Reopens a detached source from a path to identical data. Only the byte length is checked.</summary>
+    /// <summary>Reattaches a file after verifying its length and checksum.</summary>
     public void Rebind(string path) {
         ArgumentException.ThrowIfNullOrEmpty(path);
         Rebind(NativeApi.Encode(path), isPath: true);
     }
 
 
-    /// <summary>Reopens a detached source from a copy of identical bytes. Only the byte length is checked.</summary>
+    /// <summary>Reattaches copied bytes after verifying their length and checksum.</summary>
     public void Rebind(ReadOnlySpan<byte> source) {
         Rebind(source, isPath: false);
     }

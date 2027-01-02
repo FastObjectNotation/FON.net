@@ -59,6 +59,12 @@ public static class FonResultCode {
     public const int TypeMismatch = 7;
     public const int AlreadyExists = 8;
     public const int StaleView = 9;
+    public const int SourceUnavailable = 10;
+    public const int SourceModified = 11;
+    public const int IndexInvalidated = 12;
+    public const int DataCorrupted = 13;
+    public const int ReadFailed = 14;
+    public const int NotLoaded = 15;
 }
 
 

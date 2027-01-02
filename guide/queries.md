@@ -131,4 +131,52 @@ records.Rebind("records.fon"); // the source must contain the same bytes
 
 Indexed `=` and `IN` filters can skip unrelated records. `Get` parses one full record and returns an owned collection. Projected `Select` parses the requested values from candidate lines, and `SELECT *` returns complete records. `Get` and `GetRange` return `null` for an absent ID. `Lookup` returns `null` when there is no usable index, or an empty list when an index finds no matches. Ranges use byte offsets with an exclusive end.
 
-Keep the source unchanged while the indexed file is open. `Detach` releases the source and retains `count`, ranges, and scalar indexes. Use `Rebind` with a path or bytes to read again without rebuilding the index. It checks the byte length only. The caller must ensure identical contents, including line endings, or reopen a fresh index.
+Keep the source unchanged while the indexed file is open. `Detach` releases the source and retains `count`, ranges, and scalar indexes. `Rebind` checks the length and reads the source to verify its checksum before reusing the index. Rebuild the index if any bytes changed, including line endings.
+
+## Deferred fields
+
+Use `FonLazyFile` to open a document while leaving selected values on disk.
+Opening scans all bytes once and keeps an in-memory directory of top-level
+fields. A byte-array source is copied in full. Use a file path for bounded
+input buffering. No index or cache files are created.
+
+```csharp
+using FonLazyFile file = FonLazyFile.Open("records.fon", fields: ["history"], aboveBytes: 1_048_576);
+using FonCollection first = file.Get(0);
+long loaded = await file.PreloadAsync(maxBytes: 65_536);
+using FonCollection payload = await file.LoadAsync(0, "payload");
+file.Unload(0, "payload");
+using FonCollection changes = new() {
+    { "score", 42 }
+};
+file.Update(0, changes);
+file.SaveNew("updated.fon");
+```
+
+`PreloadAsync` and `LoadAsync` use the thread pool. Calls on the same file run
+one at a time. Cancellation can prevent queued work from starting. An active
+native call runs to completion. Dispose each returned collection.
+
+The opening policy defers RAW by default. A matching type letter, a named
+field or a size above the limit defers that field. Use an empty type string
+to select by name or size alone. Arrays and nested objects load as a unit.
+Sizes count encoded bytes, including quotes and brackets.
+
+Preloading selects remaining fields by type or name, then applies the
+inclusive size limit to each value. Omit both filters to select all types.
+Call it again without a size limit to finish loading. Earlier successful
+batches remain available if a later batch fails.
+
+Use `Fields` to inspect original offsets, sizes, types and current load
+and edit flags. `Get` returns a snapshot of loaded fields. Loading one field
+returns a separate one-field snapshot. `Update` replaces existing top-level
+fields. Edited fields cannot be unloaded.
+
+Keep the source unchanged. Range reads check file metadata and the selected
+bytes. `Verify` checks the full source checksum. A checksum detects changes
+since opening. It cannot validate a payload that was already malformed.
+Decoding errors may surface only on load. Reopen after a checkout or merge.
+
+Use `SaveNew` to stream the complete document to a new path. Unchanged bytes
+are copied directly, including deferred values. Existing paths are refused.
+Serializing the full document into memory allocates the complete output.
